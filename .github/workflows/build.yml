@@ -1,0 +1,165 @@
+name: 빌드·배포
+
+# Releases에서 새 릴리스(태그 v1.2.3 형식)를 발행하면 윈도우·맥 앱을 만들어 그 릴리스에 올림.
+# Actions 탭에서 수동 실행하면 빌드만 하고 결과는 Artifacts로 받을 수 있음.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            asset: YoungsangBatgi-Windows.zip
+          - os: macos-latest
+            asset: YoungsangBatgi-Mac.zip
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 버전 번호 넣기
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          python - "$VER" <<'PY'
+          import re, sys
+          p = "app/version.py"
+          s = open(p, encoding="utf-8").read()
+          s = re.sub(r'__version__ = ".*?"', '__version__ = "%s"' % sys.argv[1], s)
+          open(p, "w", encoding="utf-8").write(s)
+          PY
+
+      - name: 필요한 패키지 설치
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: ffmpeg·deno 받기 (윈도우)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          mkdir -p bin tmp
+          curl -sSL -o tmp/ff.zip https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip
+          python -m zipfile -e tmp/ff.zip tmp/ff
+          cp tmp/ff/*/bin/ffmpeg.exe tmp/ff/*/bin/ffprobe.exe bin/
+          curl -sSL -o tmp/deno.zip https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip
+          python -m zipfile -e tmp/deno.zip bin
+          ls -l bin
+
+      - name: untrunc 받기 (윈도우)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p tmp/untrunc
+          gh release download -R anthwlock/untrunc --pattern "*.zip" -D tmp/untrunc
+          for z in tmp/untrunc/*.zip; do python -m zipfile -e "$z" tmp/untrunc/x; done
+          exe=$(find tmp/untrunc/x -iname "untrunc.exe" | grep -i "x64" | head -1)
+          [ -z "$exe" ] && exe=$(find tmp/untrunc/x -iname "untrunc.exe" | head -1)
+          echo "found: $exe"
+          find tmp/untrunc/x -maxdepth 3 | head -50
+          # exe 가 필요로 하는 dll 까지 폴더째로 넣음
+          mkdir -p bin/untrunc
+          cp -r "$(dirname "$exe")"/. bin/untrunc/
+          ls -l bin/untrunc
+
+      - name: ffmpeg·deno 받기 (맥)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          mkdir -p bin tmp
+          for t in ffmpeg ffprobe; do
+            curl -sSL -o tmp/$t.zip "https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/release/$t.zip"
+            unzip -q -o tmp/$t.zip -d bin
+          done
+          curl -sSL -o tmp/deno.zip https://github.com/denoland/deno/releases/latest/download/deno-aarch64-apple-darwin.zip
+          unzip -q -o tmp/deno.zip -d bin
+          chmod +x bin/*
+          xattr -cr bin || true
+          ls -l bin
+          bin/ffmpeg -version | head -1
+
+      - name: untrunc 만들기 (맥)
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        shell: bash
+        run: |
+          brew install yasm nasm pkg-config wget || true
+          git clone --depth 1 https://github.com/anthwlock/untrunc.git tmp/untrunc
+          cd tmp/untrunc
+          make FF_VER=6.1.2 || make FF_VER=6.1.2 || make FF_VER=3.3.9
+          cp untrunc ../../bin/untrunc
+          cd ../..
+          otool -L bin/untrunc
+          ls -l bin
+
+      - name: untrunc 시험
+        continue-on-error: true
+        shell: bash
+        env:
+          PYTHONIOENCODING: utf-8
+          PYTHONUTF8: "1"
+        run: |
+          mkdir -p tmp/t && cd tmp/t && python ../../tools/ci_test_untrunc.py ../../bin
+
+      - name: 앱 만들기 (윈도우)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          EXTRA=""
+          [ -d bin/untrunc ] && EXTRA="--add-data bin/untrunc;bin/untrunc"
+          pyinstaller --noconfirm --windowed --name "영상받기" --icon assets/icon.ico \
+            --add-data "assets/icon.png;assets" --add-binary "bin/*.exe;bin" $EXTRA \
+            --collect-all yt_dlp --collect-all yt_dlp_ejs --hidden-import preview --hidden-import repair \
+            --hidden-import ysb_parallel --hidden-import common --paths app app/youngsangbatgi.py
+          cd dist && 7z a -tzip "../${{ matrix.asset }}" "영상받기" > /dev/null
+
+      - name: 앱 만들기 (맥)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          pyinstaller --noconfirm --windowed --name "YoungsangBatgi" --icon assets/AppIcon.icns \
+            --osx-bundle-identifier com.youngsangbatgi.app \
+            --add-data "assets/icon.png:assets" --add-binary "bin/*:bin" \
+            --collect-all yt_dlp --collect-all yt_dlp_ejs --hidden-import preview --hidden-import repair \
+            --hidden-import ysb_parallel --hidden-import common --paths app app/youngsangbatgi.py
+          APP="dist/YoungsangBatgi.app"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 영상받기" "$APP/Contents/Info.plist" || \
+            /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string 영상받기" "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleName 영상받기" "$APP/Contents/Info.plist" || true
+          # 안쪽 실행 파일부터 하나씩 서명한 뒤 앱 전체 서명 (--deep 은 충돌해서 안 씀)
+          find "$APP/Contents" -type f \( -perm -u+x -o -name "*.dylib" -o -name "*.so" \) -print0 | \
+            while IFS= read -r -d '' f; do
+              if file "$f" | grep -q "Mach-O"; then codesign --force -s - "$f" 2>/dev/null || echo "sign skip: $f"; fi
+            done
+          codesign --force -s - "$APP" || echo "app sign failed"
+          codesign --verify --strict --verbose=2 "$APP" || echo "verify warning"
+          mv "$APP" "dist/영상받기.app"
+          ditto -c -k --keepParent "dist/영상받기.app" "${{ matrix.asset }}"
+          ls -l "${{ matrix.asset }}"
+
+      - name: 결과 보관
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}
+
+      - name: Releases에 올리기 (끝나는 대로 각자)
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ matrix.asset }}
