@@ -400,11 +400,6 @@ class MainWindow(QMainWindow):
         self.update_login_ui()
         self.sync_buttons()
         self.render_history()
-        clip = [u for u in extract_urls(QApplication.clipboard().text()) if is_video_url(u)]
-        key = "\n".join(clip)
-        if clip and key != self.settings.value("last_clip", ""):
-            self.links.setPlainText(key)
-            self.settings.setValue("last_clip", key)
 
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.tick)
