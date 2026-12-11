@@ -142,7 +142,8 @@ def build_args(job, hist_file):
     name += " [%(id)s]"
     q = job["quality"]
     a = ["-i", "--no-playlist", "--windows-filenames", "--no-colors", "--newline", "--progress",
-         "-N", "16", "--retries", "20", "--fragment-retries", "50", "--retry-sleep", "fragment:exp=1:20",
+         "-N", "8", "--retries", "20", "--fragment-retries", "50", "--retry-sleep", "fragment:exp=1:30",
+         "--retry-sleep", "http:exp=1:30", "--socket-timeout", "60",
          "-P", job["dest"], "-o", name + ".%(ext)s",
          "--progress-template",
          "download:@@P %(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|"
@@ -166,6 +167,8 @@ def build_args(job, hist_file):
         a += ["--download-sections", "*%s-%s" % (sec["start"], sec["end"])]
         if job.get("precise"):
             a.append("--force-keyframes-at-cuts")
+    if job.get("archive"):
+        a += ["--download-archive", job["archive"]]
     a += login_args(job.get("login"), job.get("login_method"), job.get("cookie_file"))
     return a + job["urls"]
 
@@ -535,6 +538,8 @@ class MainWindow(QMainWindow):
             self.sync_buttons()
             return
         job = self.queue.pop(0)
+        if not job.get("archive"):
+            job["archive"] = os.path.join(tempfile.mkdtemp(prefix="ysb-arc-"), "done.txt")
         tmp = tempfile.mkdtemp(prefix="ysb-")
         log, hist = os.path.join(tmp, "log.txt"), os.path.join(tmp, "done.tsv")
         open(log, "w").close()
@@ -555,7 +560,7 @@ class MainWindow(QMainWindow):
                     "buf": "", "done": 0, "pct": 0.0, "speed": "", "eta": "", "title": "준비 중…",
                     "pl_i": 0, "pl_n": 0, "errors": [], "has_pl": has_pl, "pausing": False, "stopped": False}
         self.bar.setValue(0)
-        self.title.setText("준비 중…")
+        self.title.setText("다시 시도 중… (%d/3) 새 주소를 받아 멈춘 곳부터 이어 받아요" % job["retry"] if job.get("retry") else "준비 중…")
         self.sync_buttons()
         self.render_history()
 
@@ -609,7 +614,7 @@ class MainWindow(QMainWindow):
                 path = finalize_name(path.strip())
                 if item is not None:
                     item["path"] = path
-                    c.setdefault("items", []).append(item)
+                    c["job"].setdefault("items", []).append(item)
                 c["done"] += 1
                 q = c["job"]["quality"] + (" · 구간" if c["job"].get("section") else "")
                 self.add_history(title, path, q)
@@ -646,7 +651,13 @@ class MainWindow(QMainWindow):
         elif c["stopped"]:
             pass
         elif code == 0 and not c["errors"]:
-            done_msg = "%d개 다 받았어요" % c["done"]
+            done_msg = "%d개 다 받았어요" % max(c["done"], len(c["job"].get("items", [])))
+        elif c["job"].get("retry", 0) < 3:
+            # 주소 만료·연결 끊김 대비: 새 주소를 받아 멈춘 곳부터 이어 받기 (다 받은 건 건너뜀)
+            c["job"]["retry"] = c["job"].get("retry", 0) + 1
+            c["job"]["last_errors"] = c["errors"]
+            self.queue.insert(0, c["job"])
+            self.retrying = True
         else:
             for e in c["errors"]:
                 self.failed.insert(0, {"date": time.strftime("%m/%d %H:%M"), "title": e[:160],
@@ -656,9 +667,16 @@ class MainWindow(QMainWindow):
                 msg += "\n\n멤버십·로그인 영상이면 ‘멤버십·연령제한 영상’을 체크하고 로그인 방법을 확인한 뒤 다시 받아보세요."
             QApplication.beep()
             QMessageBox.warning(self, APP_NAME, "일부 영상을 받지 못했어요 (%d개 받음)\n\n%s" % (c["done"], msg))
-        if not c["pausing"] and not c["stopped"] and c["job"].get("merge"):
-            self.merge_parts(c.get("items", []), c["job"])
+        if not c["pausing"] and not c["stopped"] and c["job"].get("merge") and c["job"] not in self.queue:
+            self.merge_parts(c["job"].get("items", []), c["job"])
         self.cur = None
+        if getattr(self, "retrying", False):
+            self.retrying = False
+            self.title.setText("연결이 끊겨서 10초 뒤에 이어 받아요…")
+            self.sync_buttons()
+            self.render_history()
+            QTimer.singleShot(10000, lambda: (None if self.cur or self.paused else self.start_next()))
+            return
         self.start_next()
         self.render_history()
         if done_msg:
@@ -881,6 +899,8 @@ class MainWindow(QMainWindow):
             job = c["job"]
             q = self.job_quality(job)
             st = "멈추는 중" if c["pausing"] else ("받는 중 %.0f%%" % c["pct"])
+            if job.get("retry"):
+                st += " (다시 시도 %d/3)" % job["retry"]
             rows.append(("", c["title"], q, st))
             if c["has_pl"]:
                 if c["pl_n"] and c["pl_i"]:

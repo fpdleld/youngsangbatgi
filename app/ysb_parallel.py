@@ -16,9 +16,9 @@ from yt_dlp.downloader.common import FileDownloader
 from yt_dlp.networking import Request
 
 CHUNK = 8 * 1024 * 1024
-WORKERS = 16
+WORKERS = 8
 MIN_SIZE = 32 * 1024 * 1024
-RETRIES = 10
+RETRIES = 12
 
 
 class _Fallback(Exception):
@@ -134,7 +134,7 @@ class ParallelHttpFD(FileDownloader):
                             with cond:
                                 cond.notify_all()
                             return
-                        time.sleep(min(30, 2 ** attempt))
+                        time.sleep(min(60, 3 * (attempt + 1)))
                 with cond:
                     results[i] = data
                     cond.notify_all()
