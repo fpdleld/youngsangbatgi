@@ -105,6 +105,19 @@ def extract_urls(text):
     return out
 
 
+VIDEO_URL_RE = re.compile(
+    r"^https?://([\w-]+\.)*("
+    r"chzzk\.naver\.com/(video|clips|live)/|"
+    r"(youtube\.com|youtube-nocookie\.com)/(watch\?|shorts/|live/|playlist\?|embed/)|youtu\.be/|"
+    r"(sooplive\.co\.kr|sooplive\.com|afreecatv\.com)/(player|video|[\w-]+/\d+)|vod\.sooplive\.co\.kr/|vod\.afreecatv\.com/)",
+    re.I)
+
+
+def is_video_url(u):
+    """자동으로 넣을 링크인지: 치지직·유튜브·숲 영상/재생목록 주소만."""
+    return bool(VIDEO_URL_RE.match(u))
+
+
 def parse_section(text):
     t = (text or "").strip()
     if not t:
@@ -387,9 +400,11 @@ class MainWindow(QMainWindow):
         self.update_login_ui()
         self.sync_buttons()
         self.render_history()
-        clip = extract_urls(QApplication.clipboard().text())
-        if clip:
-            self.links.setPlainText("\n".join(clip))
+        clip = [u for u in extract_urls(QApplication.clipboard().text()) if is_video_url(u)]
+        key = "\n".join(clip)
+        if clip and key != self.settings.value("last_clip", ""):
+            self.links.setPlainText(key)
+            self.settings.setValue("last_clip", key)
 
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.tick)
