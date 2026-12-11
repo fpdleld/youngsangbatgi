@@ -77,7 +77,7 @@ class PreviewDialog(QDialog):
         top = QHBoxLayout()
         self.status = QLabel("영상 정보를 불러오는 중…")
         top.addWidget(self.status, 1)
-        top.addWidget(QLabel("미리보기 화질"))
+        top.addWidget(QLabel("화질"))
         self.qbox = QComboBox()
         self.qbox.addItems(PREVIEW_QUALITIES)
         self.qbox.setCurrentText(quality)
@@ -125,7 +125,7 @@ class PreviewDialog(QDialog):
         v.addLayout(ctl)
 
         bottom = QHBoxLayout()
-        self.precise = QCheckBox("정확하게 자르기 (프레임 단위로 정확, 다시 인코딩해서 느림)")
+        self.precise = QCheckBox("정확하게 자르기")
         self.precise.setChecked(precise)
         self.precise.setFocusPolicy(Qt.NoFocus)
         bottom.addWidget(self.precise)
@@ -138,7 +138,6 @@ class PreviewDialog(QDialog):
         bottom.addWidget(cancel)
         bottom.addWidget(ok)
         v.addLayout(bottom)
-        v.addWidget(QLabel("키보드: Space 재생/멈춤 · ← → 1프레임 · Shift+← → 1초 · I 시작 · O 끝"))
 
         self.player = QMediaPlayer(self)
         self.audio_out = QAudioOutput(self)

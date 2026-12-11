@@ -153,7 +153,8 @@ def build_args(job, hist_file):
          "after_move:@@D\t%(extractor_key)s\t%(playlist_id|)s\t%(playlist_title|)s\t%(playlist_index|)s\t"
          "%(n_entries|)s\t%(upload_date>%y.%m.%d|)s\t%(title)s\t%(filepath)s", hist_file] + base_ytdlp_args()
     if job.get("thumbnail"):
-        a += ["--write-thumbnail", "--convert-thumbnails", "jpg"]
+        # 가장 큰 섬네일을 골라 png 로 (화질 손실 없는 형식)
+        a += ["--write-thumbnail", "--convert-thumbnails", "png"]
     if q.startswith("소리만"):
         a += ["-f", "ba/b", "-x", "--audio-format", "mp3", "--audio-quality", "0"]
     else:
@@ -237,10 +238,8 @@ class MainWindow(QMainWindow):
         v.setSpacing(10)
 
         # --- 새 다운로드 ---
-        v.addWidget(self.heading("새 다운로드"))
-        v.addWidget(self.hint("영상·재생목록 링크 (여러 개는 줄바꿈으로 · 치지직·유튜브·숲)"))
         self.links = QPlainTextEdit()
-        self.links.setPlaceholderText("https://chzzk.naver.com/video/...\nhttps://www.youtube.com/watch?v=...")
+        self.links.setPlaceholderText("링크 (여러 개는 줄바꿈)")
         self.links.setFixedHeight(110)
         v.addWidget(self.links)
 
@@ -266,8 +265,9 @@ class MainWindow(QMainWindow):
         self.quality.setCurrentText(saved_q if saved_q in QUALITIES else "1080p")
         self.quality.setToolTip("고른 화질이 없는 영상은 그 아래에서 가장 높은 화질로 받아요.\n유튜브 1440p·4K는 VP9·AV1 코덱이라 프리미어에서 안 열릴 수 있어요 → ‘프리미어용’")
         g.addWidget(self.quality, 1, 1)
-        self.thumb = QCheckBox("섬네일도 받기 (jpg)")
+        self.thumb = QCheckBox("섬네일")
         self.thumb.setChecked(self.settings.value("thumbnail", False, type=bool))
+        self.thumb.setToolTip("가장 큰 섬네일을 png로 받아요")
         self.merge = QCheckBox("파트 합치기")
         self.merge.setChecked(self.settings.value("merge_parts", True, type=bool))
         self.merge.setToolTip("숲처럼 다시보기가 part 1, part 2… 로 나뉘어 있으면\n다 받은 뒤 화질 손실 없이 하나의 파일로 이어 붙여요.\n(유튜브 재생목록은 합치지 않아요)")
@@ -279,14 +279,14 @@ class MainWindow(QMainWindow):
 
         g.addWidget(QLabel("구간"), 2, 0)
         self.section = QLineEdit()
-        self.section.setPlaceholderText("비우면 전체 · 예: 1:02:30-1:15:00 또는 45:00-끝")
+        self.section.setPlaceholderText("1:02:30-1:15:00")
         sec_row = QHBoxLayout()
         sec_row.addWidget(self.section, 1)
-        self.preview_btn = QPushButton("미리보기로 고르기…")
+        self.preview_btn = QPushButton("미리보기")
         self.preview_btn.setToolTip("첫 번째 링크를 앱에서 보면서 시작·끝을 프레임 단위로 골라요")
         sec_row.addWidget(self.preview_btn)
         g.addLayout(sec_row, 2, 1)
-        self.precise = QCheckBox("정확하게 자르기 (느림)")
+        self.precise = QCheckBox("정확하게 자르기")
         self.precise.setChecked(self.settings.value("precise", False, type=bool))
         self.precise.setToolTip("끄면 빠르지만 시작·끝이 몇 초 어긋날 수 있어요.\n켜면 정확히 자르는 대신 다시 인코딩해서 오래 걸려요.")
         g.addWidget(self.precise, 2, 2)
@@ -310,19 +310,18 @@ class MainWindow(QMainWindow):
         v.addLayout(g)
 
         row = QHBoxLayout()
-        row.addWidget(self.hint("받는 중에 넣은 링크는 대기열에 들어가요.  " + ("⌘" if IS_MAC else "Ctrl") + " + Enter로도 받을 수 있어요."))
         row.addStretch()
         self.go = QPushButton("받기")
         self.go.setDefault(True)
         self.go.setMinimumWidth(120)
         self.go.setShortcut(QKeySequence("Ctrl+Return"))
+        self.go.setToolTip(("⌘" if IS_MAC else "Ctrl") + " + Enter · 받는 중에 누르면 대기열에 추가")
         row.addWidget(self.go)
         v.addLayout(row)
 
         v.addWidget(self.line())
 
         # --- 진행 상황 ---
-        v.addWidget(self.heading("진행 상황"))
         self.title = QLabel("받는 중인 영상이 없어요")
         self.title.setTextFormat(Qt.PlainText)
         v.addWidget(self.title)
@@ -342,8 +341,7 @@ class MainWindow(QMainWindow):
 
         # --- 기록 ---
         hr = QHBoxLayout()
-        hr.addWidget(self.heading("다운로드 목록"))
-        hr.addWidget(self.hint("받는 중·대기·완료·실패를 한눈에 · 더블클릭: 파일 위치 · Delete: 삭제"))
+        hr.addWidget(self.heading("목록"))
         hr.addStretch()
         del_btn, clear_btn = QPushButton("선택 삭제"), QPushButton("전체 지우기")
         repair_btn = QPushButton("파일 복구…")

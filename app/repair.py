@@ -104,23 +104,24 @@ class RepairDialog(QDialog):
         self.duration = 0.0
 
         v = QVBoxLayout(self)
-        v.addWidget(QLabel("열리지 않거나 이상한 영상 파일을 고쳐요. 원본은 그대로 두고, 같은 폴더에 ‘_복구’ 파일을 새로 만들어요."))
 
-        self.src_box = DropBox("고칠 파일을 여기로 끌어다 놓거나 ‘파일 고르기’를 누르세요")
+        self.src_box = DropBox("고칠 파일")
         self.src_box.dropped.connect(self.set_src)
         v.addWidget(self.src_box)
         b = QPushButton("파일 고르기…")
         b.clicked.connect(lambda: self.pick(self.set_src))
         v.addWidget(b)
 
-        self.ref_box = DropBox("참고 파일 (필요할 때만): 같은 장비·같은 설정으로 녹화한 정상 파일\n파일 인덱스(moov)가 없어 아예 안 열리는 파일을 고칠 때 써요")
+        self.ref_box = DropBox("참고 파일 (아예 안 열리는 파일일 때만)")
+        self.ref_box.setToolTip("같은 장비·같은 설정으로 녹화한 정상 파일. 인덱스(moov)가 없어 아예 안 열리는 파일을 고칠 때 써요.")
         self.ref_box.dropped.connect(self.set_ref)
         v.addWidget(self.ref_box)
         b2 = QPushButton("참고 파일 고르기…")
         b2.clicked.connect(lambda: self.pick(self.set_ref))
         v.addWidget(b2)
 
-        self.reencode = QCheckBox("다시 인코딩까지 하기 — 화면 떨림·프레임 순서·싱크 밀림·프리미어 호환 문제 해결 (느림)")
+        self.reencode = QCheckBox("다시 인코딩 (느림)")
+        self.reencode.setToolTip("화면 떨림·프레임 순서·싱크 밀림·프리미어 호환 문제가 있을 때")
         v.addWidget(self.reencode)
 
         self.bar = QProgressBar()
