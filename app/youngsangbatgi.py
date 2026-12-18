@@ -516,21 +516,18 @@ class MainWindow(QMainWindow):
         if self.login.isChecked() and method == "cookies.txt 파일" and not os.path.isfile(self.cookie_file or ""):
             QMessageBox.warning(self, APP_NAME, "cookies.txt 파일을 먼저 골라주세요.")
             return
-        if self.login.isChecked() and method != "cookies.txt 파일":
+        use_login = self.login.isChecked()
+        if use_login and method != "cookies.txt 파일":
             b = pick_browser(method)
             if not b:
-                QMessageBox.warning(self, APP_NAME, "로그인된 브라우저를 찾지 못했어요.\n브라우저에서 유튜브·치지직에 로그인한 뒤 다시 해보거나,\n로그인 방법을 ‘cookies.txt 파일’로 바꿔주세요.")
-                return
-            if method != AUTO_LOGIN and browser_label(b) != method:
-                if QMessageBox.question(self, APP_NAME, "%s에서 로그인 정보를 찾지 못했어요.\n대신 %s 로그인으로 받을까요?" % (method, browser_label(b))) != QMessageBox.Yes:
-                    return
+                use_login = False  # 로그인 정보를 못 찾으면 로그인 없이 받기
+            elif method != AUTO_LOGIN and browser_label(b) != method:
                 method = browser_label(b)
-                self.login_method.setCurrentText(method)
         job = {"urls": urls, "dest": self.folder, "quality": self.quality.currentText(),
-               "login": self.login.isChecked(), "login_method": method, "cookie_file": self.cookie_file,
+               "login": use_login, "login_method": method, "cookie_file": self.cookie_file,
                "section": sec, "precise": self.precise.isChecked(), "thumbnail": self.thumb.isChecked(),
                "merge": self.merge.isChecked()}
-        for k, val in (("folder", self.folder), ("quality", job["quality"]), ("login", job["login"]),
+        for k, val in (("folder", self.folder), ("quality", job["quality"]), ("login", self.login.isChecked()),
                        ("login_method", method), ("precise", job["precise"]), ("thumbnail", job["thumbnail"]),
                        ("merge_parts", job["merge"])):
             self.settings.setValue(k, val)
@@ -672,7 +669,14 @@ class MainWindow(QMainWindow):
             pass
         elif code == 0 and not c["errors"]:
             done_msg = "%d개 다 받았어요" % max(c["done"], len(c["job"].get("items", [])))
-        elif c["job"].get("retry", 0) < 3 and not re.search(r"cookies database|could not find .* cookies|failed to decrypt", " ".join(c["errors"]), re.I):
+        elif c["job"].get("login") and re.search(r"cookies database|could not find .* cookies|failed to decrypt|cookies-from-browser|keychain", " ".join(c["errors"]), re.I):
+            # 브라우저 로그인 정보를 못 읽으면 바로 로그인 없이 다시 받기
+            c["job"]["login"] = False
+            c["job"]["last_errors"] = c["errors"]
+            self.queue.insert(0, c["job"])
+            self.retrying = True
+            self.retry_now = True
+        elif c["job"].get("retry", 0) < 3:
             # 주소 만료·연결 끊김 대비: 새 주소를 받아 멈춘 곳부터 이어 받기 (다 받은 건 건너뜀)
             c["job"]["retry"] = c["job"].get("retry", 0) + 1
             c["job"]["last_errors"] = c["errors"]
@@ -692,6 +696,11 @@ class MainWindow(QMainWindow):
         self.cur = None
         if getattr(self, "retrying", False):
             self.retrying = False
+            if getattr(self, "retry_now", False):
+                self.retry_now = False
+                self.start_next()
+                self.render_history()
+                return
             self.title.setText("연결이 끊겨서 10초 뒤에 이어 받아요…")
             self.sync_buttons()
             self.render_history()
