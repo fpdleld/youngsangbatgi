@@ -58,7 +58,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from common import (IS_MAC, IS_WIN, NO_WINDOW, base_ytdlp_args, find_tool, login_args, resource_dir,
+from common import (AUTO_LOGIN, browser_label, pick_browser, IS_MAC, IS_WIN, NO_WINDOW, base_ytdlp_args, find_tool, login_args, resource_dir,
                     self_command)
 from version import RELEASES_URL, UPDATE_URL, __version__
 
@@ -66,7 +66,7 @@ APP_NAME = "영상받기"
 
 QUALITIES = ["4K (2160p)", "1440p", "1080p", "720p", "프리미어용 (H.264)", "소리만 (mp3)"]
 QUALITY_HEIGHT = {"4K (2160p)": 2160, "1440p": 1440, "1080p": 1080, "720p": 720}
-LOGIN_METHODS = ["크롬", "웨일", "엣지", "파이어폭스", "cookies.txt 파일"]
+LOGIN_METHODS = [AUTO_LOGIN, "크롬", "웨일", "엣지", "브레이브", "파이어폭스"] + (["사파리"] if IS_MAC else []) + ["cookies.txt 파일"]
 
 
 # ---------------------------------------------------------------------------
@@ -262,7 +262,9 @@ class MainWindow(QMainWindow):
         self.login.setChecked(self.settings.value("login", False, type=bool))
         self.login_method = QComboBox()
         self.login_method.addItems(LOGIN_METHODS)
-        self.login_method.setCurrentText(self.settings.value("login_method", "cookies.txt 파일" if IS_WIN else "크롬"))
+        self.login_method.setCurrentText(self.settings.value("login_method", "cookies.txt 파일" if IS_WIN else AUTO_LOGIN))
+        if self.login_method.currentIndex() < 0:
+            self.login_method.setCurrentText(AUTO_LOGIN)
         self.login_method.setToolTip("어느 브라우저에 로그인된 계정으로 받을지 골라요.\n윈도우에서는 크롬·엣지가 막혀 있는 경우가 많아서 cookies.txt 파일을 추천해요.")
         self.cookie_btn = QPushButton("cookies.txt 고르기…")
         self.cookie_file = self.settings.value("cookie_file", "")
@@ -514,6 +516,16 @@ class MainWindow(QMainWindow):
         if self.login.isChecked() and method == "cookies.txt 파일" and not os.path.isfile(self.cookie_file or ""):
             QMessageBox.warning(self, APP_NAME, "cookies.txt 파일을 먼저 골라주세요.")
             return
+        if self.login.isChecked() and method != "cookies.txt 파일":
+            b = pick_browser(method)
+            if not b:
+                QMessageBox.warning(self, APP_NAME, "로그인된 브라우저를 찾지 못했어요.\n브라우저에서 유튜브·치지직에 로그인한 뒤 다시 해보거나,\n로그인 방법을 ‘cookies.txt 파일’로 바꿔주세요.")
+                return
+            if method != AUTO_LOGIN and browser_label(b) != method:
+                if QMessageBox.question(self, APP_NAME, "%s에서 로그인 정보를 찾지 못했어요.\n대신 %s 로그인으로 받을까요?" % (method, browser_label(b))) != QMessageBox.Yes:
+                    return
+                method = browser_label(b)
+                self.login_method.setCurrentText(method)
         job = {"urls": urls, "dest": self.folder, "quality": self.quality.currentText(),
                "login": self.login.isChecked(), "login_method": method, "cookie_file": self.cookie_file,
                "section": sec, "precise": self.precise.isChecked(), "thumbnail": self.thumb.isChecked(),
@@ -660,7 +672,7 @@ class MainWindow(QMainWindow):
             pass
         elif code == 0 and not c["errors"]:
             done_msg = "%d개 다 받았어요" % max(c["done"], len(c["job"].get("items", [])))
-        elif c["job"].get("retry", 0) < 3:
+        elif c["job"].get("retry", 0) < 3 and not re.search(r"cookies database|could not find .* cookies|failed to decrypt", " ".join(c["errors"]), re.I):
             # 주소 만료·연결 끊김 대비: 새 주소를 받아 멈춘 곳부터 이어 받기 (다 받은 건 건너뜀)
             c["job"]["retry"] = c["job"].get("retry", 0) + 1
             c["job"]["last_errors"] = c["errors"]
